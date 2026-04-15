@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Demo · lugh-connect</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #f0f2fa;
+      color: #0f1930;
+      -webkit-font-smoothing: antialiased;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #060e20; color: #dee5ff; }
+    }
+
+    .page {
+      max-width: 64rem;
+      margin: 0 auto;
+      padding: 1.5rem 1.5rem 4rem;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    .page__header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.5rem 0 2.5rem;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: var(--lugh-primary, #5d3fd3);
+    }
+    .page__nav {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .ghost-btn {
+      background: transparent;
+      border: 1px solid var(--lugh-border, #d1d5e8);
+      color: inherit;
+      padding: 0.5rem 0.875rem;
+      border-radius: 0.5rem;
+      font: 500 0.875rem/1 inherit;
+      cursor: pointer;
+      transition: background 120ms ease;
+    }
+    .ghost-btn:hover { background: rgba(0, 0, 0, 0.04); }
+    @media (prefers-color-scheme: dark) {
+      .ghost-btn:hover { background: rgba(255, 255, 255, 0.06); }
+    }
+
+    .lang-select {
+      appearance: none;
+      background: transparent;
+      border: 1px solid var(--lugh-border, #d1d5e8);
+      color: inherit;
+      padding: 0.5rem 2rem 0.5rem 0.75rem;
+      border-radius: 0.5rem;
+      font: 500 0.8125rem/1 inherit;
+      cursor: pointer;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236d758c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+      background-repeat: no-repeat;
+      background-position: right 0.6rem center;
+    }
+
+    .page__main { flex: 1; }
+
+    .hero { padding: 2rem 0 3rem; }
+    .hero h1 {
+      font-size: clamp(2rem, 5vw, 3.25rem);
+      line-height: 1.1;
+      font-weight: 800;
+      margin: 0 0 1rem;
+      letter-spacing: -0.02em;
+    }
+    .hero .grad {
+      background: linear-gradient(135deg, #5d3fd3, #a3a6ff);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero__sub {
+      font-size: 1.0625rem;
+      color: #6d758c;
+      max-width: 36rem;
+      margin: 0 0 2rem;
+      line-height: 1.55;
+    }
+    .hero__cta {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .hero__signed code {
+      background: rgba(93, 63, 211, 0.12);
+      color: var(--lugh-primary, #5d3fd3);
+      padding: 0.125rem 0.5rem;
+      border-radius: 0.375rem;
+      font-size: 0.875rem;
+    }
+
+    .muted { color: #6d758c; font-size: 0.875rem; }
+    .error { color: #ff6e84; font-size: 0.875rem; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+      gap: 1rem;
+      padding-top: 1rem;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #d1d5e8;
+      border-radius: 0.75rem;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      box-shadow: 0 1px 3px rgba(15, 25, 48, 0.04);
+      transition: transform 160ms ease, box-shadow 160ms ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(15, 25, 48, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      .card { background: #0f1930; border-color: rgba(64, 72, 93, 0.4); }
+    }
+    .card__head h3 {
+      margin: 0 0 0.25rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+    }
+    .card__head code {
+      font-size: 0.75rem;
+      color: #6d758c;
+    }
+    .card__body { display: flex; flex-direction: column; gap: 0.5rem; }
+    .card__body pre {
+      background: rgba(15, 25, 48, 0.04);
+      padding: 0.75rem;
+      border-radius: 0.375rem;
+      margin: 0;
+      font-size: 0.75rem;
+      overflow-x: auto;
+      max-height: 12rem;
+    }
+    @media (prefers-color-scheme: dark) {
+      .card__body pre { background: rgba(255, 255, 255, 0.04); }
+    }
+
+    .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    input[type="number"] {
+      padding: 0.5rem 0.625rem;
+      border: 1px solid var(--lugh-border, #d1d5e8);
+      border-radius: 0.5rem;
+      background: transparent;
+      color: inherit;
+      width: 6rem;
+      font: 500 0.875rem/1 inherit;
+    }
+
+    .toast {
+      margin-top: 2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .toast__ok, .toast__err {
+      padding: 0.75rem 1rem;
+      border-radius: 0.5rem;
+      font-size: 0.875rem;
+    }
+    .toast__ok {
+      background: rgba(16, 185, 129, 0.12);
+      color: #047857;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+    .toast__err {
+      background: rgba(255, 110, 132, 0.12);
+      color: #b91c1c;
+      border: 1px solid rgba(255, 110, 132, 0.3);
+    }
+    @media (prefers-color-scheme: dark) {
+      .toast__ok { color: #34d399; }
+      .toast__err { color: #fca5a5; }
+    }
+
+    .page__footer {
+      margin-top: 3rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid #d1d5e8;
+      font-size: 0.8125rem;
+      color: #6d758c;
+      text-align: center;
+    }
+    @media (prefers-color-scheme: dark) {
+      .page__footer { border-color: rgba(64, 72, 93, 0.4); }
+    }
+  </style>
+</head>
+<body>
+  <div class="lugh-root page" id="root">
+    <header class="page__header">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="2" />
+          <path d="M8 8v8h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>Lugh Connect</span>
+      </div>
+
+      <nav class="page__nav">
+        <select id="lang-select" class="lang-select" aria-label="Idioma">
+          <option value="en">English</option>
+          <option value="pt">Português</option>
+          <option value="es">Español</option>
+        </select>
+        <div id="nav-actions"></div>
+      </nav>
+    </header>
+
+    <main class="page__main">
+      <section class="hero">
+        <h1>
+          Plug &amp; play <span class="grad">Login com Lugh</span> em JavaScript
+        </h1>
+        <p class="hero__sub" id="hero-sub">
+          Cliente OAuth2 + PKCE, botão de SSO, consumo de créditos e suporte a
+          múltiplos idiomas — tudo com o design system da Lugh App.
+        </p>
+
+        <div id="hero-cta"></div>
+      </section>
+
+      <section class="grid" id="app-grid" hidden></section>
+
+      <section class="toast" id="toast" hidden></section>
+    </main>
+
+    <footer class="page__footer">
+      lugh-connect · OAuth2 + PKCE · <span id="year"></span>
+    </footer>
+  </div>
+
+  <script type="module">
+    import { LughAuth, getMessages, SUPPORTED_LANGUAGES } from "./dist/index.js";
+
+    document.getElementById("year").textContent = new Date().getFullYear();
+
+    const LANG_KEY = "lugh:lang";
+    const initialLang =
+      (localStorage.getItem(LANG_KEY) && SUPPORTED_LANGUAGES.includes(localStorage.getItem(LANG_KEY)))
+        ? localStorage.getItem(LANG_KEY)
+        : "en";
+
+    const auth = await LughAuth.init({
+      clientId: "my-sandbox-app-9eo3uc",
+      language: initialLang,
+    });
+
+    const langSelect = document.getElementById("lang-select");
+    langSelect.value = initialLang;
+    langSelect.addEventListener("change", () => {
+      const lang = langSelect.value;
+      localStorage.setItem(LANG_KEY, lang);
+      auth.setLanguage(lang);
+      render();
+    });
+
+    const navActions = document.getElementById("nav-actions");
+    const heroCta = document.getElementById("hero-cta");
+    const heroSub = document.getElementById("hero-sub");
+    const grid = document.getElementById("app-grid");
+    const toast = document.getElementById("toast");
+
+    const HERO_SUB = {
+      pt: "Cliente OAuth2 + PKCE, botão de SSO, consumo de créditos e suporte a múltiplos idiomas — tudo com o design system da Lugh App.",
+      en: "OAuth2 + PKCE client, SSO button, credit consumption and multi-language support — all with the Lugh App design system.",
+      es: "Cliente OAuth2 + PKCE, botón de SSO, consumo de créditos y soporte multiidioma — todo con el design system de Lugh App.",
+    };
+    const SIGNOUT_LABEL = { pt: "Sair", en: "Sign out", es: "Cerrar sesión" };
+    const REDIRECT_NOTE = {
+      pt: "Você será redirecionado para o lugh-api / Clerk.",
+      en: "You will be redirected to lugh-api / Clerk.",
+      es: "Serás redirigido al lugh-api / Clerk.",
+    };
+    const SIGNED_AS = { pt: "Logado como", en: "Signed in as", es: "Conectado como" };
+    const CARDS = {
+      pt: [
+        { title: "Consumir 5 créditos",  sub: "action: generate_image", amount: 5,  label: "Gerar imagem (5)" },
+        { title: "Consumir 1 crédito",   sub: "action: chat_message",   amount: 1,  label: "Enviar mensagem (1)" },
+        { title: "Consumir 25 créditos", sub: "action: video_render",   amount: 25, label: "Renderizar vídeo (25)" },
+      ],
+      en: [
+        { title: "Consume 5 credits",  sub: "action: generate_image", amount: 5,  label: "Generate image (5)" },
+        { title: "Consume 1 credit",   sub: "action: chat_message",   amount: 1,  label: "Send message (1)" },
+        { title: "Consume 25 credits", sub: "action: video_render",   amount: 25, label: "Render video (25)" },
+      ],
+      es: [
+        { title: "Consumir 5 créditos",  sub: "action: generate_image", amount: 5,  label: "Generar imagen (5)" },
+        { title: "Consumir 1 crédito",   sub: "action: chat_message",   amount: 1,  label: "Enviar mensaje (1)" },
+        { title: "Consumir 25 créditos", sub: "action: video_render",   amount: 25, label: "Renderizar video (25)" },
+      ],
+    };
+    const API_LABELS = {
+      pt: { claims: "User claims", me: "GET /me", credits: "GET /credits", loading: "carregando…" },
+      en: { claims: "User claims", me: "GET /me", credits: "GET /credits", loading: "loading…" },
+      es: { claims: "User claims", me: "GET /me", credits: "GET /credits", loading: "cargando…" },
+    };
+
+    let lastConsume = null;
+    let consumeError = null;
+
+    function render() {
+      const lang = auth.language;
+      heroSub.textContent = HERO_SUB[lang];
+      langSelect.value = lang;
+
+      navActions.innerHTML = "";
+      heroCta.innerHTML = "";
+      grid.innerHTML = "";
+      grid.hidden = true;
+
+      if (auth.bootstrapError) {
+        showToast(null, "bootstrap error: " + auth.bootstrapError.message);
+      }
+
+      if (!auth.isSignedIn) {
+        auth.mountButton(navActions);
+        const ctaWrap = document.createElement("div");
+        ctaWrap.className = "hero__cta";
+        auth.mountButton(ctaWrap, { gradient: true });
+        const note = document.createElement("span");
+        note.className = "muted";
+        note.textContent = REDIRECT_NOTE[lang];
+        ctaWrap.appendChild(note);
+        heroCta.appendChild(ctaWrap);
+        return;
+      }
+
+      // Signed-in state
+      const signOutBtn = document.createElement("button");
+      signOutBtn.type = "button";
+      signOutBtn.className = "ghost-btn";
+      signOutBtn.textContent = SIGNOUT_LABEL[lang];
+      signOutBtn.addEventListener("click", () => auth.signOut());
+      navActions.appendChild(signOutBtn);
+
+      const signedMsg = document.createElement("div");
+      signedMsg.className = "hero__signed";
+      signedMsg.innerHTML = `<p>${SIGNED_AS[lang]} <code>${auth.user?.sub ?? "?"}</code></p>`;
+      heroCta.appendChild(signedMsg);
+
+      // Cards
+      grid.hidden = false;
+      for (const c of CARDS[lang]) {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="card__head">
+            <h3>${escape(c.title)}</h3>
+            <code>${escape(c.sub)}</code>
+          </div>
+          <div class="card__body">
+            <button type="button" class="lugh-btn lugh-btn--gradient">${escape(c.label)}</button>
+          </div>
+        `;
+        const btn = card.querySelector("button");
+        btn.addEventListener("click", () => doConsume(c));
+        grid.appendChild(card);
+      }
+
+      // API info card
+      const infoCard = document.createElement("div");
+      infoCard.className = "card";
+      const t = API_LABELS[lang];
+      infoCard.innerHTML = `
+        <div class="card__head">
+          <h3>${t.claims} / ${t.me} / ${t.credits}</h3>
+          <code>fetchWithAuth</code>
+        </div>
+        <div class="card__body">
+          <pre id="claims-out"></pre>
+          <pre id="me-out">${t.loading}</pre>
+          <pre id="credits-out">${t.loading}</pre>
+        </div>
+      `;
+      grid.appendChild(infoCard);
+
+      infoCard.querySelector("#claims-out").textContent = JSON.stringify(auth.user, null, 2);
+      loadJson("/me", infoCard.querySelector("#me-out"));
+      loadJson("/credits", infoCard.querySelector("#credits-out"));
+
+      renderToast();
+    }
+
+    function renderToast() {
+      toast.innerHTML = "";
+      if (!lastConsume && !consumeError) {
+        toast.hidden = true;
+        return;
+      }
+      toast.hidden = false;
+      const lang = auth.language;
+      if (lastConsume) {
+        const div = document.createElement("div");
+        div.className = "toast__ok";
+        const label = { pt: "Consumido", en: "Consumed", es: "Consumido" }[lang];
+        div.innerHTML = `<strong>${label}:</strong> ${escape(lastConsume)}`;
+        toast.appendChild(div);
+      }
+      if (consumeError) {
+        const div = document.createElement("div");
+        div.className = "toast__err";
+        const label = { pt: "Erro", en: "Error", es: "Error" }[lang];
+        div.innerHTML = `<strong>${label}:</strong> ${escape(consumeError)}`;
+        toast.appendChild(div);
+      }
+    }
+
+    function showToast(ok, err) {
+      lastConsume = ok;
+      consumeError = err;
+      renderToast();
+    }
+
+    async function doConsume(card) {
+      try {
+        const res = await callJson("PUT", "/credits/consume", {
+          action: card.sub.replace("action: ", ""),
+          amount: card.amount,
+        });
+        if (res.ok) {
+          showToast(`${card.sub.replace("action: ", "")} • ${card.amount}`, null);
+        } else {
+          showToast(null, typeof res.body === "string" ? res.body : JSON.stringify(res.body));
+        }
+      } catch (err) {
+        showToast(null, err.message);
+      }
+    }
+
+    async function loadJson(path, el) {
+      try {
+        const res = await callJson("GET", path);
+        el.textContent = JSON.stringify(res.body, null, 2);
+      } catch (err) {
+        el.textContent = "error: " + err.message;
+      }
+    }
+
+    async function callJson(method, path, body) {
+      const init = { method };
+      if (body !== undefined) {
+        init.headers = { "Content-Type": "application/json" };
+        init.body = JSON.stringify(body);
+      }
+      const res = await auth.fetchWithAuth(`${AUTH_BASE}${path}`, init);
+      const text = await res.text();
+      let parsed;
+      try { parsed = JSON.parse(text); } catch { parsed = text; }
+      return { ok: res.ok, status: res.status, body: parsed };
+    }
+
+    function escape(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      })[c]);
+    }
+
+    auth.on("signin", render);
+    auth.on("signout", render);
+    auth.on("refresh", () => console.log("[lugh] token refreshed silently"));
+    auth.on("error", (err) => console.error("[lugh] error", err));
+
+    render();
+  </script>
+</body>
+</html>
