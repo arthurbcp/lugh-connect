@@ -1,6 +1,6 @@
-export const SUPPORTED_LANGUAGES = ["pt", "en", "es"] as const;
-export type LughLanguage = (typeof SUPPORTED_LANGUAGES)[number];
-export const DEFAULT_LANGUAGE: LughLanguage = "en";
+export const SUPPORTED_LUGH_LANGUAGES = ["pt", "en", "es"] as const;
+export type LughLanguage = (typeof SUPPORTED_LUGH_LANGUAGES)[number];
+export const DEFAULT_LUGH_LANGUAGE: LughLanguage = "en";
 
 export interface LughMessages {
   signInWithLugh: string;
@@ -52,11 +52,11 @@ const es: LughMessages = {
 
 const MESSAGES: Record<LughLanguage, LughMessages> = { pt, en, es };
 
-export function isSupportedLanguage(lang: string): lang is LughLanguage {
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(lang);
+export function isSupportedLughLanguage(lang: string): lang is LughLanguage {
+  return (SUPPORTED_LUGH_LANGUAGES as readonly string[]).includes(lang);
 }
 
-export function getMessages(lang: string | undefined): LughMessages {
-  if (lang && isSupportedLanguage(lang)) return MESSAGES[lang];
-  return MESSAGES[DEFAULT_LANGUAGE];
+export function getLughMessages(lang: string | undefined): LughMessages {
+  if (lang && isSupportedLughLanguage(lang)) return MESSAGES[lang];
+  return MESSAGES[DEFAULT_LUGH_LANGUAGE];
 }

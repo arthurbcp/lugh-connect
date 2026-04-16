@@ -3,24 +3,23 @@ import {
   DEFAULT_LUGH_API_URL,
   LughApiError,
   LughAuth,
-  type Tokens,
+  type LughTokens,
 } from "../src/index.js";
 
 const CLIENT_ID = "my-app-test";
 const REDIRECT = "https://app.example.com/callback";
 
-function makeTokens(overrides: Partial<Tokens> = {}): Tokens {
+function makeTokens(overrides: Partial<LughTokens> = {}): LughTokens {
   return {
     access_token: "access-1",
     refresh_token: "refresh-1",
     token_type: "Bearer",
     expires_in: 3600,
-    scope: "openid profile offline_access",
     ...overrides,
   };
 }
 
-function tokenResponse(tokens: Tokens): Response {
+function tokenResponse(tokens: LughTokens): Response {
   return new Response(JSON.stringify(tokens), {
     status: 200,
     headers: { "Content-Type": "application/json" },
@@ -225,6 +224,7 @@ describe("auth.api.credits", () => {
     expect((init as RequestInit).method).toBe("GET");
     const headers = new Headers((init as RequestInit).headers);
     expect(headers.get("Authorization")).toBe("Bearer access-1");
+    expect(headers.get("X-Lugh-Client-Id")).toBe(CLIENT_ID);
   });
 
   it("GET /credits/breakdown returns null when the server returns the literal null", async () => {
@@ -241,37 +241,6 @@ describe("auth.api.credits", () => {
     const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
     const breakdown = await auth.api.credits.breakdown();
     expect(breakdown).toBeNull();
-  });
-
-  it("PUT /credits/consume serializes the body and sends JSON", async () => {
-    sessionStorage.setItem(
-      "lugh:tokens",
-      JSON.stringify({ ...makeTokens(), expires_at: Date.now() + 3_600_000 }),
-    );
-
-    const fetchMock: FetchMock = vi.fn(async () => jsonResponse({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
-    const result = await auth.api.credits.consume({
-      amount: 5,
-      action: "generate-image",
-      publicToken: "pt-xyz",
-    });
-
-    expect(result).toEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(`${DEFAULT_LUGH_API_URL}/credits/consume`);
-    expect((init as RequestInit).method).toBe("PUT");
-    const headers = new Headers((init as RequestInit).headers);
-    expect(headers.get("Content-Type")).toBe("application/json");
-    expect(headers.get("Authorization")).toBe("Bearer access-1");
-    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
-      amount: 5,
-      action: "generate-image",
-      publicToken: "pt-xyz",
-    });
   });
 
   it("refreshes once and retries on a 401", async () => {
@@ -327,21 +296,19 @@ describe("auth.api.credits", () => {
     );
 
     const fetchMock: FetchMock = vi.fn(
-      async () => new Response("insufficient", { status: 402 }),
+      async () => new Response("boom", { status: 503 }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
     const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
-    const err = await auth.api.credits
-      .consume({ amount: 1, action: "x", publicToken: "pt" })
-      .then(
-        () => null,
-        (e: unknown) => e,
-      );
+    const err = await auth.api.credits.balance().then(
+      () => null,
+      (e: unknown) => e,
+    );
 
     expect(err).toBeInstanceOf(LughApiError);
-    expect((err as LughApiError).status).toBe(402);
-    expect((err as LughApiError).body).toBe("insufficient");
+    expect((err as LughApiError).status).toBe(503);
+    expect((err as LughApiError).body).toBe("boom");
   });
 });
 
@@ -359,11 +326,11 @@ describe("signOut", () => {
     await auth.signOut();
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    const revokedTokens = fetchMock.mock.calls.map((call) => {
+    const revokedLughTokens = fetchMock.mock.calls.map((call) => {
       const init = call[1] as RequestInit;
       return new URLSearchParams(init.body as string).get("token");
     });
-    expect(revokedTokens.sort()).toEqual(["access-1", "refresh-1"]);
+    expect(revokedLughTokens.sort()).toEqual(["access-1", "refresh-1"]);
     expect(auth.isSignedIn).toBe(false);
   });
 

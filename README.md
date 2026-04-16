@@ -3,8 +3,8 @@
 Browser OAuth2 client (`authorization_code` + PKCE) for **"Sign in with Lugh"**.
 Drops a "Sign in" button into your page, handles the full redirect/callback
 dance, persists tokens in `sessionStorage`, refreshes them automatically, and
-exposes a typed `auth.api` SDK for the lugh-api endpoints (credits balance,
-breakdown, consume) with refresh-on-401 baked in.
+exposes a typed `auth.api` SDK for the browser-safe lugh-api endpoints
+(credits balance + breakdown) with refresh-on-401 baked in.
 
 No dependencies. Ships as ESM + TypeScript types.
 
@@ -34,11 +34,6 @@ if (auth.isSignedIn) {
 // Typed calls to lugh-api — Authorization header + refresh-on-401 included:
 const { balance } = await auth.api.credits.balance();
 const breakdown = await auth.api.credits.breakdown();
-await auth.api.credits.consume({
-  amount: 1,
-  action: "generate-image",
-  publicToken: "pt-xyz",
-});
 ```
 
 `LughAuth.init()` is the factory you should use — it constructs the instance,
@@ -98,8 +93,7 @@ await auth.refresh()                     // forces a refresh now (concurrent cal
 
 // Typed lugh-api SDK — see "lugh-api SDK" below
 await auth.api.credits.balance()         // Promise<{ balance: number }>
-await auth.api.credits.breakdown()       // Promise<CreditsBreakdown | null>
-await auth.api.credits.consume({ amount, action, publicToken })
+await auth.api.credits.breakdown()       // Promise<LughCreditsBreakdown | null>
 
 const mounted = auth.mountButton("#login", {
   text: "Continue with Lugh",   // overrides button label
@@ -124,25 +118,20 @@ auth.setLanguage("pt");  // swap language at runtime; re-render any mounted butt
 
 ## lugh-api SDK
 
-`auth.api` groups the typed endpoints that accept the access token issued by
-this instance. All methods share the same pipeline used under the hood:
-preventive refresh near `exp`, `Authorization: Bearer`, one retry on `401`,
-and `LughApiError` on any non-2xx.
+`auth.api` groups the browser-safe, typed endpoints that accept the access
+token issued by this instance. All methods share the same pipeline used under
+the hood: preventive refresh near `exp`, `Authorization: Bearer`, one retry on
+`401`, and `LughApiError` on any non-2xx.
 
 ```ts
-import { LughApiError, type CreditsBreakdown } from "lugh-connect";
+import { LughApiError, type LughCreditsBreakdown } from "lugh-connect";
 
 try {
   const { balance } = await auth.api.credits.balance();
-  const breakdown: CreditsBreakdown | null = await auth.api.credits.breakdown();
-  await auth.api.credits.consume({
-    amount: 1,
-    action: "generate-image",
-    publicToken: "pt-xyz",
-  });
+  const breakdown: LughCreditsBreakdown | null = await auth.api.credits.breakdown();
 } catch (err) {
-  if (err instanceof LughApiError && err.status === 402) {
-    // handle insufficient credits, expired block, etc.
+  if (err instanceof LughApiError && err.status === 401) {
+    // token permanently invalid (refresh already failed)
   }
   throw err;
 }
@@ -151,12 +140,21 @@ try {
 | Method                              | Endpoint                 | Returns                          |
 | ------------------------------------ | ------------------------ | -------------------------------- |
 | `auth.api.credits.balance()`         | `GET /credits`           | `{ balance: number }`            |
-| `auth.api.credits.breakdown()`       | `GET /credits/breakdown` | `CreditsBreakdown \| null`       |
-| `auth.api.credits.consume(input)`    | `PUT /credits/consume`   | raw server response (`unknown`)  |
+| `auth.api.credits.breakdown()`       | `GET /credits/breakdown` | `LughCreditsBreakdown \| null`   |
 
 `LughApiError` carries `status` (HTTP status code) and `body` (raw response
 text), so callers can branch on specific failure modes without re-reading the
 response.
+
+### Why there's no `consume()`
+
+Consuming credits (`PUT /credits/consume`) requires the app's private key in
+the `X-Lugh-App-Secret` header, which must **never** ship in browser code.
+Integrators must call `/credits/consume` from their own backend,
+server-to-server, right after (or before) the user's paid action. The
+`LughConsumeCreditsButton` in `lugh-connect-react` is a pure UX helper: it
+disables itself when `total < cost` and delegates the actual work to an
+`onClick` handler that hits the integrator's backend.
 
 ## The sign-in button
 

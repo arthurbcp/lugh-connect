@@ -22,17 +22,17 @@
  */
 
 import {
-  DEFAULT_LANGUAGE,
-  getMessages,
+  DEFAULT_LUGH_LANGUAGE,
+  getLughMessages,
   type LughLanguage,
   type LughMessages,
 } from "./i18n.js";
 
 export {
-  SUPPORTED_LANGUAGES,
-  DEFAULT_LANGUAGE,
-  getMessages,
-  isSupportedLanguage,
+  SUPPORTED_LUGH_LANGUAGES,
+  DEFAULT_LUGH_LANGUAGE,
+  getLughMessages,
+  isSupportedLughLanguage,
   type LughLanguage,
   type LughMessages,
 } from "./i18n.js";
@@ -40,6 +40,8 @@ export {
 export type LughTheme = "light" | "dark";
 
 export const DEFAULT_LUGH_API_URL = "https://api.lugh.digital";
+
+export type LughEnvironment = "production" | "sandbox";
 
 export interface LughAuthOptions {
   /** OAuth client ID registered on lugh-api. */
@@ -55,7 +57,6 @@ export interface LughAuthOptions {
    */
   redirectUri?: string;
   /** Space-separated scopes. Default: `"openid profile offline_access"`. */
-  scope?: string;
   /** Seconds before `exp` to trigger the preventive refresh. Default: 60. */
   refreshSkewSeconds?: number;
   /** UI language for the mounted button (pt/en/es). Default: `"en"`. */
@@ -66,38 +67,36 @@ export interface LughAuthOptions {
   primaryColor?: string;
   /** Button label — overrides the default translation. */
   buttonText?: string;
+  env?: LughEnvironment;
 }
 
-export interface Tokens {
+export interface LughTokens {
   access_token: string;
   refresh_token?: string;
   expires_in: number;
   token_type: string;
-  scope?: string;
-  /** Populated by the lib when tokens are persisted (epoch ms). */
   expires_at?: number;
 }
 
-export interface UserClaims {
+export interface LughUserClaims {
   sub: string;
   iss: string;
   exp: number;
   iat?: number;
   client_id?: string;
-  scope?: string;
   [key: string]: unknown;
 }
 
 export type LughAuthEvent = "signin" | "signout" | "refresh" | "error";
 
 export interface LughAuthEventMap {
-  signin: (tokens: Tokens) => void;
+  signin: (tokens: LughTokens) => void;
   signout: () => void;
-  refresh: (tokens: Tokens) => void;
+  refresh: (tokens: LughTokens) => void;
   error: (err: Error) => void;
 }
 
-export interface MountButtonOptions {
+export interface LughMountButtonOptions {
   text?: string;
   /** Appended to the default class list. */
   className?: string;
@@ -107,11 +106,11 @@ export interface MountButtonOptions {
   showIcon?: boolean;
   /** Use the gradient variant (call-to-action style). */
   gradient?: boolean;
-  onSuccess?: (tokens: Tokens) => void;
+  onSuccess?: (tokens: LughTokens) => void;
   onError?: (err: Error) => void;
 }
 
-export interface MountedButton {
+export interface LughMountedButton {
   element: HTMLButtonElement;
   /** Removes the button from the DOM and unregisters its listeners. */
   destroy(): void;
@@ -120,7 +119,7 @@ export interface MountedButton {
 // ----------------------------------------------------------- lugh-api shapes
 
 /** A single active credit block held by the user. */
-export interface CreditBlock {
+export interface LughCreditBlock {
   id: string;
   plan: string | null;
   amount: number;
@@ -131,40 +130,34 @@ export interface CreditBlock {
 }
 
 /** Aggregated credit position returned by `GET /credits/breakdown`. */
-export interface CreditsBreakdown {
-  blocks: CreditBlock[];
+export interface LughCreditsBreakdown {
+  blocks: LughCreditBlock[];
   subscription: number;
   packs: number;
   total: number;
+  sandbox: number;
 }
 
 /** Response shape of `GET /credits`. */
-export interface CreditsBalance {
+export interface LughCreditsBalance {
   balance: number;
-}
-
-/** Body of `PUT /credits/consume`. */
-export interface ConsumeCreditsInput {
-  /** Positive integer amount of credits to consume. */
-  amount: number;
-  /** Business-action identifier recorded with the consumption. */
-  action: string;
-  /** Public token of the OAuth client performing the consume. */
-  publicToken: string;
 }
 
 /**
  * Typed SDK surface exposed on `auth.api`. All methods go through the same
  * `ensureFreshToken` → `Bearer` → refresh-on-401 pipeline used internally.
+ *
+ * Note: `/credits/consume` is intentionally **not** exposed here. Consuming
+ * credits requires an app's private key (`X-Lugh-App-Secret`), which must
+ * never ship in browser-side code. Apps must call `/credits/consume` from
+ * their own backend, server-to-server.
  */
 export interface LughApiNamespace {
   credits: {
     /** `GET /credits` — returns the authenticated user's credit balance. */
-    balance(): Promise<CreditsBalance>;
+    balance(): Promise<LughCreditsBalance>;
     /** `GET /credits/breakdown` — active blocks + aggregated totals, or `null`. */
-    breakdown(): Promise<CreditsBreakdown | null>;
-    /** `PUT /credits/consume` — consumes credits from the authenticated user. */
-    consume(input: ConsumeCreditsInput): Promise<unknown>;
+    breakdown(): Promise<LughCreditsBreakdown | null>;
   };
 }
 
@@ -194,7 +187,7 @@ const DEFAULTS = {
   lughApiUrl: DEFAULT_LUGH_API_URL,
   scope: "openid profile offline_access",
   refreshSkewSeconds: 60,
-  language: DEFAULT_LANGUAGE,
+  language: DEFAULT_LUGH_LANGUAGE,
 } as const;
 
 type Listeners = {
@@ -206,7 +199,7 @@ type Listeners = {
 // URL; the first /token POST succeeds and the server drops the PKCE
 // session, so the second POST fails with `invalid_grant ... PKCE not
 // found`. Shared promise ensures a single network exchange per `?code`.
-let inflightCallback: Promise<Tokens> | null = null;
+let inflightCallback: Promise<LughTokens> | null = null;
 
 interface ResolvedOptions {
   clientId: string;
@@ -218,12 +211,13 @@ interface ResolvedOptions {
   theme: LughTheme | undefined;
   primaryColor: string | undefined;
   buttonText: string | undefined;
+  env: LughEnvironment | undefined;
 }
 
 export class LughAuth {
   private readonly options: ResolvedOptions;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
-  private inflightRefresh: Promise<Tokens> | null = null;
+  private inflightRefresh: Promise<LughTokens> | null = null;
   private listeners: Listeners = {
     signin: [],
     signout: [],
@@ -264,12 +258,13 @@ export class LughAuth {
       clientId: options.clientId,
       lughApiUrl,
       redirectUri: options.redirectUri ?? window.location.origin + window.location.pathname,
-      scope: options.scope ?? DEFAULTS.scope,
+      scope: DEFAULTS.scope,
       refreshSkewSeconds: options.refreshSkewSeconds ?? DEFAULTS.refreshSkewSeconds,
       language: options.language ?? DEFAULTS.language,
       theme: options.theme,
       primaryColor: options.primaryColor,
       buttonText: options.buttonText,
+      env: options.env,
     };
   }
 
@@ -292,7 +287,7 @@ export class LughAuth {
 
   /** Localized messages for the current language. */
   get messages(): LughMessages {
-    return getMessages(this.options.language);
+    return getLughMessages(this.options.language);
   }
 
   // ---------------------------------------------------------------- bootstrap
@@ -340,16 +335,16 @@ export class LughAuth {
     return this.getTokens()?.access_token ?? null;
   }
 
-  get user(): UserClaims | null {
+  get user(): LughUserClaims | null {
     const token = this.accessToken;
-    return token ? decodeJwt<UserClaims>(token) : null;
+    return token ? decodeJwt<LughUserClaims>(token) : null;
   }
 
-  getTokens(): Tokens | null {
+  getTokens(): LughTokens | null {
     const raw = sessionStorage.getItem(STORAGE_KEYS.tokens);
     if (!raw) return null;
     try {
-      return JSON.parse(raw) as Tokens;
+      return JSON.parse(raw) as LughTokens;
     } catch {
       return null;
     }
@@ -406,7 +401,7 @@ export class LughAuth {
     this.emit("signout");
   }
 
-  async handleCallback(): Promise<Tokens> {
+  async handleCallback(): Promise<LughTokens> {
     const url = new URL(window.location.href);
     const error = url.searchParams.get("error");
     if (error) {
@@ -448,7 +443,7 @@ export class LughAuth {
    * Forces a refresh now. Concurrent callers share the same promise — calling
    * it multiple times will not result in multiple POSTs to the token endpoint.
    */
-  refresh(): Promise<Tokens> {
+  refresh(): Promise<LughTokens> {
     if (this.inflightRefresh) return this.inflightRefresh;
     this.inflightRefresh = this.doRefresh().finally(() => {
       this.inflightRefresh = null;
@@ -456,7 +451,7 @@ export class LughAuth {
     return this.inflightRefresh;
   }
 
-  private async doRefresh(): Promise<Tokens> {
+  private async doRefresh(): Promise<LughTokens> {
     const tokens = this.getTokens();
     if (!tokens?.refresh_token) throw new Error("no refresh_token available");
 
@@ -503,7 +498,7 @@ export class LughAuth {
 
   // -------------------------------------------------------------- token utils
 
-  private async exchange(params: Record<string, string>): Promise<Tokens> {
+  private async exchange(params: Record<string, string>): Promise<LughTokens> {
     const res = await fetch(`${this.options.lughApiUrl}/oauth2/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -513,8 +508,8 @@ export class LughAuth {
       const detail = await res.text();
       throw new Error(`token endpoint ${res.status}: ${detail}`);
     }
-    const raw = (await res.json()) as Tokens;
-    const enriched: Tokens = {
+    const raw = (await res.json()) as LughTokens;
+    const enriched: LughTokens = {
       ...raw,
       expires_at: Date.now() + (raw.expires_in ?? 0) * 1000,
     };
@@ -544,12 +539,10 @@ export class LughAuth {
    */
   readonly api: LughApiNamespace = {
     credits: {
-      balance: (): Promise<CreditsBalance> =>
-        this.apiRequest<CreditsBalance>("GET", "/credits"),
-      breakdown: (): Promise<CreditsBreakdown | null> =>
-        this.apiRequest<CreditsBreakdown | null>("GET", "/credits/breakdown"),
-      consume: (input: ConsumeCreditsInput): Promise<unknown> =>
-        this.apiRequest<unknown>("PUT", "/credits/consume", input),
+      balance: (): Promise<LughCreditsBalance> =>
+        this.apiRequest<LughCreditsBalance>("GET", "/credits"),
+      breakdown: (): Promise<LughCreditsBreakdown | null> =>
+        this.apiRequest<LughCreditsBreakdown | null>("GET", "/credits/breakdown"),
     },
   };
 
@@ -560,7 +553,13 @@ export class LughAuth {
     const attempt = async (): Promise<Response> => {
       const token = this.accessToken;
       if (!token) throw new Error("not signed in");
-      const headers = new Headers({ Authorization: `Bearer ${token}` });
+      const headers = new Headers({
+        Authorization: `Bearer ${token}`,
+        "X-Lugh-Client-Id": this.options.clientId,
+      });
+      if (this.options.env) {
+        headers.set("X-Lugh-Env", this.options.env);
+      }
       const init: RequestInit = { method, headers };
       if (body !== undefined) {
         headers.set("Content-Type", "application/json");
@@ -635,7 +634,7 @@ export class LughAuth {
    * the DOM and unregisters any `onSuccess`/`onError` listeners that were
    * wired through the options.
    */
-  mountButton(target: string | HTMLElement, opts: MountButtonOptions = {}): MountedButton {
+  mountButton(target: string | HTMLElement, opts: LughMountButtonOptions = {}): LughMountedButton {
     const el = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
     if (!el) throw new Error(`mountButton: target not found (${String(target)})`);
 
