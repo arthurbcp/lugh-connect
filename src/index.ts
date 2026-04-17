@@ -36,16 +36,11 @@ export {
 
 export type LughTheme = "light" | "dark";
 
-export const DEFAULT_LUGH_API_URL = "https://app.lugh.digital";
-
 export interface LughAuthOptions {
   /** OAuth client ID registered on lugh api. */
   clientId: string;
-  /**
-   * Base URL of the lugh app authorization server (no trailing slash).
-   * Default: `https://app.lugh.digital`.
-   */
-  lughApiUrl?: string;
+  /** Base URL of the lugh app authorization server (no trailing slash). */
+  lughApiUrl: string;
   /**
    * OAuth redirect URI. Must match the value registered on the Lugh app
    * client byte-for-byte. Default: the current page (origin + pathname).
@@ -117,7 +112,6 @@ const STORAGE_KEYS = {
 } as const;
 
 const DEFAULTS = {
-  lughApiUrl: DEFAULT_LUGH_API_URL,
   scope: "openid profile offline_access",
   refreshSkewSeconds: 60,
   language: DEFAULT_LUGH_LANGUAGE,
@@ -191,8 +185,11 @@ export class LughAuth {
     if (!options?.clientId) {
       throw new Error("LughAuth: clientId is required");
     }
+    if (!options?.lughApiUrl) {
+      throw new Error("LughAuth: lughApiUrl is required");
+    }
 
-    const lughApiUrl = (options.lughApiUrl ?? DEFAULTS.lughApiUrl).replace(/\/+$/, "");
+    const lughApiUrl = options.lughApiUrl.replace(/\/+$/, "");
 
     this.options = {
       clientId: options.clientId,

@@ -19,7 +19,7 @@ import { LughAuth } from "lugh-connect";
 
 const auth = await LughAuth.init({
   clientId: "my-app-ccb3y7",
-  // lughApiUrl defaults to https://app.lugh.digital
+  lughApiUrl: "https://app.lugh.digital",
   // redirectUri defaults to window.location.origin + pathname
 });
 
@@ -62,7 +62,7 @@ fail with `invalid_grant: PKCE not found`.
 | Option                | Type                  | Default                                        | Notes                                                                       |
 | --------------------- | --------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
 | `clientId`            | `string`              | **required**                                   | OAuth client ID registered on `Lugh app`.                                   |
-| `lughApiUrl`          | `string`              | `"https://app.lugh.digital"`                   | Base URL of the Lugh app authorization server (no trailing slash).          |
+| `lughApiUrl`          | `string`              | **required**                                   | Base URL of the Lugh app authorization server (no trailing slash).          |
 | `redirectUri`         | `string`              | `window.location.origin + window.location.pathname` | Must match the registered redirect URI byte-for-byte.                       |
 | `scope`               | `string`              | `"openid profile offline_access"`              | Space-separated scopes. Keep `offline_access` to get a refresh token.       |
 | `refreshSkewSeconds`  | `number`              | `60`                                           | How many seconds before `exp` to trigger the refresh.                       |

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  DEFAULT_LUGH_API_URL,
   LughAuth,
   type LughTokens,
 } from "../src/index.js";
 
 const CLIENT_ID = "my-app-test";
 const REDIRECT = "https://app.example.com/callback";
+const LUGH_API_URL = "https://app.lugh.digital";
 
 function makeTokens(overrides: Partial<LughTokens> = {}): LughTokens {
   return {
@@ -50,13 +50,15 @@ describe("constructor / options", () => {
   it("requires clientId", async () => {
     await expect(
       // @ts-expect-error intentional missing field
-      LughAuth.init({ redirectUri: REDIRECT }),
+      LughAuth.init({ redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL }),
     ).rejects.toThrow(/clientId is required/);
   });
 
-  it("defaults lughApiUrl to https://app.lugh.digital", async () => {
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
-    expect(auth.lughApiUrl).toBe(DEFAULT_LUGH_API_URL);
+  it("requires lughApiUrl", async () => {
+    await expect(
+      // @ts-expect-error intentional missing field
+      LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT }),
+    ).rejects.toThrow(/lughApiUrl is required/);
   });
 
   it("strips trailing slash from lughApiUrl", async () => {
@@ -71,7 +73,7 @@ describe("constructor / options", () => {
 
 describe("signIn", () => {
   it("stores PKCE verifier + state and redirects to /api/oauth/authorize", async () => {
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
     await auth.signIn();
 
     expect(sessionStorage.getItem("lugh:pkce_verifier")).toBeTruthy();
@@ -80,7 +82,7 @@ describe("signIn", () => {
     const assign = window.location.assign as unknown as ReturnType<typeof vi.fn>;
     expect(assign).toHaveBeenCalledTimes(1);
     const url = new URL(assign.mock.calls[0]![0] as string);
-    expect(url.origin + url.pathname).toBe(`${DEFAULT_LUGH_API_URL}/api/oauth/authorize`);
+    expect(url.origin + url.pathname).toBe(`${LUGH_API_URL}/api/oauth/authorize`);
     expect(url.searchParams.get("client_id")).toBe(CLIENT_ID);
     expect(url.searchParams.get("redirect_uri")).toBe(REDIRECT);
     expect(url.searchParams.get("response_type")).toBe("code");
@@ -99,7 +101,7 @@ describe("handleCallback (via init)", () => {
     const fetchMock: FetchMock = vi.fn(async () => tokenResponse(makeTokens()));
     vi.stubGlobal("fetch", fetchMock);
 
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
 
     expect(auth.bootstrapError).toBeNull();
     expect(auth.isSignedIn).toBe(true);
@@ -107,7 +109,7 @@ describe("handleCallback (via init)", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, req] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(`${DEFAULT_LUGH_API_URL}/api/oauth/token`);
+    expect(url).toBe(`${LUGH_API_URL}/api/oauth/token`);
     const body = new URLSearchParams((req as RequestInit).body as string);
     expect(body.get("grant_type")).toBe("authorization_code");
     expect(body.get("code")).toBe("abc123");
@@ -128,7 +130,7 @@ describe("handleCallback (via init)", () => {
     const fetchMock: FetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
 
     expect(auth.bootstrapError?.message).toMatch(/state mismatch/);
     expect(auth.isSignedIn).toBe(false);
@@ -140,7 +142,7 @@ describe("handleCallback (via init)", () => {
     setUrl("/callback?code=abc&state=state-xyz");
 
     vi.stubGlobal("fetch", vi.fn());
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
 
     expect(auth.bootstrapError?.message).toMatch(/missing PKCE verifier/);
     expect(auth.isSignedIn).toBe(false);
@@ -148,7 +150,7 @@ describe("handleCallback (via init)", () => {
 
   it("surfaces authorize server errors from the callback URL", async () => {
     setUrl("/callback?error=access_denied&error_description=user%20cancelled");
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
     expect(auth.bootstrapError?.message).toMatch(/access_denied/);
     expect(auth.bootstrapError?.message).toMatch(/user cancelled/);
   });
@@ -166,7 +168,7 @@ describe("refresh", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
 
     const [a, b, c] = await Promise.all([auth.refresh(), auth.refresh(), auth.refresh()]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -186,7 +188,7 @@ describe("refresh", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
     const signout = vi.fn();
     auth.on("signout", signout);
 
@@ -206,7 +208,7 @@ describe("signOut", () => {
     const fetchMock: FetchMock = vi.fn(async () => new Response("", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
     await auth.signOut();
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -226,7 +228,7 @@ describe("signOut", () => {
     const fetchMock: FetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
     await auth.signOut({ revoke: false });
 
     expect(fetchMock).not.toHaveBeenCalled();
@@ -236,7 +238,7 @@ describe("signOut", () => {
 
 describe("mountButton", () => {
   it("returns a handle with destroy() that removes the button and unregisters listeners", async () => {
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
+    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT, lughApiUrl: LUGH_API_URL });
     const container = document.createElement("div");
     container.id = "login";
     document.body.appendChild(container);
