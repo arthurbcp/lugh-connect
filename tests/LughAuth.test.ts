@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_LUGH_API_URL,
-  LughApiError,
   LughAuth,
   type LughTokens,
 } from "../src/index.js";
@@ -55,7 +54,7 @@ describe("constructor / options", () => {
     ).rejects.toThrow(/clientId is required/);
   });
 
-  it("defaults lughApiUrl to https://api.lugh.digital", async () => {
+  it("defaults lughApiUrl to https://app.lugh.digital", async () => {
     const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
     expect(auth.lughApiUrl).toBe(DEFAULT_LUGH_API_URL);
   });
@@ -71,7 +70,7 @@ describe("constructor / options", () => {
 });
 
 describe("signIn", () => {
-  it("stores PKCE verifier + state and redirects to /oauth2/auth", async () => {
+  it("stores PKCE verifier + state and redirects to /api/oauth/authorize", async () => {
     const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
     await auth.signIn();
 
@@ -81,7 +80,7 @@ describe("signIn", () => {
     const assign = window.location.assign as unknown as ReturnType<typeof vi.fn>;
     expect(assign).toHaveBeenCalledTimes(1);
     const url = new URL(assign.mock.calls[0]![0] as string);
-    expect(url.origin + url.pathname).toBe(`${DEFAULT_LUGH_API_URL}/oauth2/auth`);
+    expect(url.origin + url.pathname).toBe(`${DEFAULT_LUGH_API_URL}/api/oauth/authorize`);
     expect(url.searchParams.get("client_id")).toBe(CLIENT_ID);
     expect(url.searchParams.get("redirect_uri")).toBe(REDIRECT);
     expect(url.searchParams.get("response_type")).toBe("code");
@@ -108,7 +107,7 @@ describe("handleCallback (via init)", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, req] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(`${DEFAULT_LUGH_API_URL}/oauth2/token`);
+    expect(url).toBe(`${DEFAULT_LUGH_API_URL}/api/oauth/token`);
     const body = new URLSearchParams((req as RequestInit).body as string);
     expect(body.get("grant_type")).toBe("authorization_code");
     expect(body.get("code")).toBe("abc123");
@@ -194,121 +193,6 @@ describe("refresh", () => {
     await expect(auth.refresh()).rejects.toThrow(/token endpoint 400/);
     expect(auth.isSignedIn).toBe(false);
     expect(signout).toHaveBeenCalledTimes(1);
-  });
-});
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-describe("auth.api.credits", () => {
-  it("GET /credits attaches the Authorization header and parses the balance", async () => {
-    sessionStorage.setItem(
-      "lugh:tokens",
-      JSON.stringify({ ...makeTokens(), expires_at: Date.now() + 3_600_000 }),
-    );
-
-    const fetchMock: FetchMock = vi.fn(async () => jsonResponse({ balance: 42 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
-    const balance = await auth.api.credits.balance();
-
-    expect(balance).toEqual({ balance: 42 });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(`${DEFAULT_LUGH_API_URL}/credits`);
-    expect((init as RequestInit).method).toBe("GET");
-    const headers = new Headers((init as RequestInit).headers);
-    expect(headers.get("Authorization")).toBe("Bearer access-1");
-    expect(headers.get("X-Lugh-Client-Id")).toBe(CLIENT_ID);
-  });
-
-  it("GET /credits/breakdown returns null when the server returns the literal null", async () => {
-    sessionStorage.setItem(
-      "lugh:tokens",
-      JSON.stringify({ ...makeTokens(), expires_at: Date.now() + 3_600_000 }),
-    );
-
-    const fetchMock: FetchMock = vi.fn(
-      async () => new Response("null", { status: 200, headers: { "Content-Type": "application/json" } }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
-    const breakdown = await auth.api.credits.breakdown();
-    expect(breakdown).toBeNull();
-  });
-
-  it("refreshes once and retries on a 401", async () => {
-    sessionStorage.setItem(
-      "lugh:tokens",
-      JSON.stringify({ ...makeTokens(), expires_at: Date.now() + 3_600_000 }),
-    );
-
-    const fetchMock: FetchMock = vi.fn();
-    // 1st call: GET /credits → 401
-    // 2nd call: /oauth2/token refresh → rotated access token
-    // 3rd call: retried GET /credits → 200
-    fetchMock
-      .mockResolvedValueOnce(new Response("unauth", { status: 401 }))
-      .mockResolvedValueOnce(
-        tokenResponse(makeTokens({ access_token: "access-rotated" })),
-      )
-      .mockResolvedValueOnce(jsonResponse({ balance: 7 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
-    const balance = await auth.api.credits.balance();
-
-    expect(balance).toEqual({ balance: 7 });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    const finalHeaders = new Headers(
-      (fetchMock.mock.calls[2]![1] as RequestInit).headers,
-    );
-    expect(finalHeaders.get("Authorization")).toBe("Bearer access-rotated");
-  });
-
-  it("throws LughApiError with the original 401 when the refresh fails", async () => {
-    sessionStorage.setItem(
-      "lugh:tokens",
-      JSON.stringify({ ...makeTokens(), expires_at: Date.now() + 3_600_000 }),
-    );
-
-    const fetchMock: FetchMock = vi.fn();
-    fetchMock
-      .mockResolvedValueOnce(new Response("unauth", { status: 401 }))
-      .mockResolvedValueOnce(new Response("revoked", { status: 400 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
-    await expect(auth.api.credits.balance()).rejects.toBeInstanceOf(LughApiError);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("throws LughApiError on non-2xx with the status and body attached", async () => {
-    sessionStorage.setItem(
-      "lugh:tokens",
-      JSON.stringify({ ...makeTokens(), expires_at: Date.now() + 3_600_000 }),
-    );
-
-    const fetchMock: FetchMock = vi.fn(
-      async () => new Response("boom", { status: 503 }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const auth = await LughAuth.init({ clientId: CLIENT_ID, redirectUri: REDIRECT });
-    const err = await auth.api.credits.balance().then(
-      () => null,
-      (e: unknown) => e,
-    );
-
-    expect(err).toBeInstanceOf(LughApiError);
-    expect((err as LughApiError).status).toBe(503);
-    expect((err as LughApiError).body).toBe("boom");
   });
 });
 

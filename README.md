@@ -2,9 +2,7 @@
 
 Browser OAuth2 client (`authorization_code` + PKCE) for **"Sign in with Lugh"**.
 Drops a "Sign in" button into your page, handles the full redirect/callback
-dance, persists tokens in `sessionStorage`, refreshes them automatically, and
-exposes a typed `auth.api` SDK for the browser-safe lugh-api endpoints
-(credits balance + breakdown) with refresh-on-401 baked in.
+dance, persists tokens in `sessionStorage`, and refreshes them automatically.
 
 No dependencies. Ships as ESM + TypeScript types.
 
@@ -21,7 +19,7 @@ import { LughAuth } from "lugh-connect";
 
 const auth = await LughAuth.init({
   clientId: "my-app-ccb3y7",
-  // lughApiUrl defaults to https://api.lugh.digital
+  // lughApiUrl defaults to https://app.lugh.digital
   // redirectUri defaults to window.location.origin + pathname
 });
 
@@ -30,10 +28,6 @@ if (auth.isSignedIn) {
 } else {
   auth.mountButton("#login");
 }
-
-// Typed calls to lugh-api — Authorization header + refresh-on-401 included:
-const { balance } = await auth.api.credits.balance();
-const breakdown = await auth.api.credits.breakdown();
 ```
 
 `LughAuth.init()` is the factory you should use — it constructs the instance,
@@ -44,23 +38,22 @@ already know whether the user is signed in.
 ## How it works
 
 1. **`signIn()`** generates a PKCE verifier + `state`, stashes them in
-   `sessionStorage`, and redirects the browser to `${lughApiUrl}/oauth2/auth`.
-2. The authorization server redirects back to your `redirectUri` with
-   `?code=...&state=...`.
-3. On the next page load, `LughAuth.init()` detects the callback URL, validates
-   `state`, exchanges the code at `/oauth2/token`, stores the tokens under
+   `sessionStorage`, and redirects the browser to
+   `${lughApiUrl}/api/oauth/authorize` — the spec-standard OAuth entry point.
+   The Lugh app then bounces the user to its first-party consent UI
+   (`/{locale}/oauth/continue`) and, on approval, redirects back to your
+   `redirectUri` with `?code=...&state=...`.
+2. On the next page load, `LughAuth.init()` detects the callback URL, validates
+   `state`, exchanges the code at `/api/oauth/token`, stores the tokens under
    `lugh:tokens` in `sessionStorage`, and cleans the query string with
    `history.replaceState`.
-4. A `setTimeout` is armed to refresh the access token
+3. A `setTimeout` is armed to refresh the access token
    `refreshSkewSeconds` (default: 60s) before it expires.
-5. Every call under `auth.api.*` checks freshness first, attaches the
-   `Authorization: Bearer` header, performs one refresh + retry on a `401`,
-   and throws `LughApiError` (carrying `status` + `body`) on any non-2xx.
 
 Concurrent callback exchanges (e.g. React Strict Mode double-mounts firing
-`init` twice on the same `?code`) are coalesced into a single `/token` POST via
-a module-level in-flight promise — otherwise the second call would fail with
-`invalid_grant: PKCE not found`.
+`init` twice on the same `?code`) are coalesced into a single `/api/oauth/token`
+POST via a module-level in-flight promise — otherwise the second call would
+fail with `invalid_grant: PKCE not found`.
 
 ## API
 
@@ -68,8 +61,8 @@ a module-level in-flight promise — otherwise the second call would fail with
 
 | Option                | Type                  | Default                                        | Notes                                                                       |
 | --------------------- | --------------------- | ---------------------------------------------- | --------------------------------------------------------------------------- |
-| `clientId`            | `string`              | **required**                                   | OAuth client ID registered on `lugh-api`.                                   |
-| `lughApiUrl`          | `string`              | `"https://api.lugh.digital"`                   | Base URL of the lugh-api authorization server (no trailing slash).          |
+| `clientId`            | `string`              | **required**                                   | OAuth client ID registered on `Lugh app`.                                   |
+| `lughApiUrl`          | `string`              | `"https://app.lugh.digital"`                   | Base URL of the Lugh app authorization server (no trailing slash).          |
 | `redirectUri`         | `string`              | `window.location.origin + window.location.pathname` | Must match the registered redirect URI byte-for-byte.                       |
 | `scope`               | `string`              | `"openid profile offline_access"`              | Space-separated scopes. Keep `offline_access` to get a refresh token.       |
 | `refreshSkewSeconds`  | `number`              | `60`                                           | How many seconds before `exp` to trigger the refresh.                       |
@@ -87,13 +80,9 @@ auth.user               // decoded JWT claims, or null
 auth.getTokens()        // full token bundle { access_token, refresh_token?, expires_at, ... }
 auth.bootstrapError     // Error captured during init's callback exchange, if any
 
-await auth.signIn()                      // redirects to /oauth2/auth
+await auth.signIn()                      // redirects to /oauth/continue
 await auth.signOut({ revoke: true })     // revokes + clears local tokens
 await auth.refresh()                     // forces a refresh now (concurrent calls share one POST)
-
-// Typed lugh-api SDK — see "lugh-api SDK" below
-await auth.api.credits.balance()         // Promise<{ balance: number }>
-await auth.api.credits.breakdown()       // Promise<LughCreditsBreakdown | null>
 
 const mounted = auth.mountButton("#login", {
   text: "Continue with Lugh",   // overrides button label
@@ -115,46 +104,6 @@ auth.off("signin", handler);
 
 auth.setLanguage("pt");  // swap language at runtime; re-render any mounted button
 ```
-
-## lugh-api SDK
-
-`auth.api` groups the browser-safe, typed endpoints that accept the access
-token issued by this instance. All methods share the same pipeline used under
-the hood: preventive refresh near `exp`, `Authorization: Bearer`, one retry on
-`401`, and `LughApiError` on any non-2xx.
-
-```ts
-import { LughApiError, type LughCreditsBreakdown } from "lugh-connect";
-
-try {
-  const { balance } = await auth.api.credits.balance();
-  const breakdown: LughCreditsBreakdown | null = await auth.api.credits.breakdown();
-} catch (err) {
-  if (err instanceof LughApiError && err.status === 401) {
-    // token permanently invalid (refresh already failed)
-  }
-  throw err;
-}
-```
-
-| Method                              | Endpoint                 | Returns                          |
-| ------------------------------------ | ------------------------ | -------------------------------- |
-| `auth.api.credits.balance()`         | `GET /credits`           | `{ balance: number }`            |
-| `auth.api.credits.breakdown()`       | `GET /credits/breakdown` | `LughCreditsBreakdown \| null`   |
-
-`LughApiError` carries `status` (HTTP status code) and `body` (raw response
-text), so callers can branch on specific failure modes without re-reading the
-response.
-
-### Why there's no `consume()`
-
-Consuming credits (`PUT /credits/consume`) requires the app's private key in
-the `X-Lugh-App-Secret` header, which must **never** ship in browser code.
-Integrators must call `/credits/consume` from their own backend,
-server-to-server, right after (or before) the user's paid action. The
-`LughConsumeCreditsButton` in `lugh-connect-react` is a pure UX helper: it
-disables itself when `total < cost` and delegates the actual work to an
-`onClick` handler that hits the integrator's backend.
 
 ## The sign-in button
 
@@ -203,8 +152,8 @@ different storage layer only if you understand the XSS tradeoffs.
 
 - Browser environment — `LughAuth` throws if instantiated outside `window`.
 - `crypto.subtle` (any modern browser).
-- A `lugh-api` instance exposing `/oauth2/auth`, `/oauth2/token`, and
-  `/oauth2/revoke`, with your `clientId` and `redirectUri` registered.
+- A `lugh-app` instance exposing `/api/oauth/authorize`, `/api/oauth/token`,
+  and `/api/oauth/revoke`, with your `clientId` and `redirectUri` registered.
 
 ## Security notes
 
@@ -213,7 +162,7 @@ different storage layer only if you understand the XSS tradeoffs.
   strict and sanitize rendered content.
 - `auth.user` decodes the access token's JWT payload **without verifying its
   signature or issuer**. Use it for UI display only — always re-validate
-  claims on your backend against the `lugh-api` JWKS before trusting them.
+  claims on your backend against the `Lugh app` JWKS before trusting them.
 - `signOut({ revoke: true })` (default) revokes both the access and refresh
   tokens server-side in parallel, then clears local state. Pass
   `{ revoke: false }` to skip the network call if you only need a local
