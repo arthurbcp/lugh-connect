@@ -112,7 +112,12 @@ const STORAGE_KEYS = {
 } as const;
 
 const DEFAULTS = {
-  scope: "openid profile offline_access",
+  // `credits` autoriza o app a cobrar créditos do usuário via
+  // `partnerServerApi`. `openid profile` são OIDC standard. Refresh token
+  // é emitido incondicionalmente pelo /api/oauth/token — não exigimos
+  // `offline_access` porque a permissão real de valor é a de créditos,
+  // não uma concessão técnica de persistência de sessão.
+  scope: "openid profile credits",
   refreshSkewSeconds: 60,
   language: DEFAULT_LUGH_LANGUAGE,
 } as const;
